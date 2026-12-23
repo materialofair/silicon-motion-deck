@@ -1853,9 +1853,11 @@ globalThis.DeckFX = (() => {
     style.dataset.material = '1';
     // Bind each still directly. Inheriting megabytes of CSS variables forces style work
     // at every edit point. Only the opening type needs a second exposure.
-    const blocks = Object.keys(printStock).map(
-      (key) => '.em-' + key + '{background-image:url("data:image/webp;base64,' + printStock[key] + '")}'
-    );
+    const blocks = Object.keys(printStock)
+      .filter((k) => !k.includes('_'))
+      .map(
+        (key) => '.em-' + key + '{background-image:url("data:image/webp;base64,' + printStock[key] + '")}'
+      );
     if (printStock.eye)
       blocks.push(
         '.opening-imprint b.em-eye{background-image:linear-gradient(98deg,rgba(4,46,51,.57),rgba(21,93,88,.25),rgba(24,42,49,.47)),url("data:image/webp;base64,' +
@@ -2055,7 +2057,7 @@ globalThis.DeckFX = (() => {
     return wait;
   }
   function prepareReel(k, all = false) {
-    if (reduced.matches) return;
+    if (economy()) return;
     loadPrint(k);
     if (!reels[k]) return;
     for (let i = 0; i < (all ? reels[k] : Math.min(2, reels[k])); i++) loadPrint(k + '_' + i);
@@ -2069,7 +2071,24 @@ globalThis.DeckFX = (() => {
     if (!k || !container || !reels[k]) return;
     const count = reels[k],
       rollTime = ms / count;
+    if (economy()) return;
     prepareReel(k, true);
+    if (!document.querySelector('style[data-rollstyle="' + k + '"]')) {
+      const style = document.createElement('style');
+      style.dataset.rollstyle = k;
+      style.textContent = Array.from(
+        { length: count },
+        (_, j) =>
+          '.em-' +
+          k +
+          '_' +
+          j +
+          '{background-image:url("data:image/webp;base64,' +
+          printStock[k + '_' + j] +
+          '")}'
+      ).join('\n');
+      document.head.append(style);
+    }
     const items = Array.from(
       { length: count },
       (_, j) => '<div class="negative em-' + k + '_' + j + '"></div>'
@@ -3206,7 +3225,7 @@ globalThis.DeckFX = (() => {
     $('.imgstamp', box).textContent = active ? '流程示意' : '产线示意';
     const origin = $(active ? '.schema-side' : '.optic', box);
     play(origin);
-    if (animations.length < MAXFX && !reduced.matches && !performanceMode)
+    if (!economy() && animations.length < MAXFX && !reduced.matches)
       animations.push(
         origin.animate(
           [
@@ -3454,7 +3473,6 @@ globalThis.DeckFX = (() => {
       !root ||
       !previous ||
       reduced.matches ||
-      performanceMode ||
       !root.animate ||
       animations.length >= MAXFX ||
       document.body.matches('.reading,.plain')
@@ -3464,6 +3482,7 @@ globalThis.DeckFX = (() => {
       followNumber(root, carry);
       return;
     }
+    if (economy()) return;
     if (carry?.type === 'crop') {
       matchOptic(root, carry);
       return;
@@ -4263,7 +4282,7 @@ globalThis.DeckFX = (() => {
     function move(begin, ms = 460) {
       job?.cancel();
       matrix();
-      if (!still && !reduced.matches && !performanceMode && image.animate) {
+      if (!still && !economy() && !reduced.matches && image.animate) {
         job = image.animate(
           [
             { transform: begin, opacity: 0.78 },
@@ -4570,7 +4589,7 @@ globalThis.DeckFX = (() => {
             : '两张图片比例不同，保留完整画幅并排查看。';
       boundary(mode === 'split' ? 0.5 : fraction);
       syncPictures();
-      if (!still && !reduced.matches && canMove(host)) {
+      if (!still && !economy() && !reduced.matches && canMove(host)) {
         if (mode === 'split' && !first) {
           const d = stage.clientWidth;
           for (const [i, el] of [sides[1], cut, line].entries()) {
@@ -4972,7 +4991,7 @@ globalThis.DeckFX = (() => {
           push(path + '.slots', '禁用属性', '禁用样式 ' + name, '移除自定义样式');
     return { errors, levels: types.size, contrast: +minRatio.toFixed(2), jobs, processed };
   }
-  function assess(data, probe = $('#probe')) {
+  function assess(data, probe = $('#probe'), retain = false) {
     const report = [],
       ready = [],
       html = [];
@@ -5023,8 +5042,11 @@ globalThis.DeckFX = (() => {
         );
       }
     }
+    // The player can move the exact checked elements into the stage. This avoids
+    // parsing a second set of 61 full SVG and table trees on a slow computer.
+    const views = retain ? Array.from(probe.children) : null;
     probe.replaceChildren();
-    return { report, ready };
+    return { report, ready, views };
   }
 
   function instrument(el, fx, step, animate) {
@@ -5151,6 +5173,18 @@ globalThis.DeckFX = (() => {
     }
     // In the two-point view the column levels arrive before the difference.
     // On a replay the time offsets still belong to the same seekable clock.
+    if (fx === 'area' && el.closest('.trend')) {
+      // 每段底色等线头快到终点时出现。连线与图中数值都使用原来的固定坐标。
+      animate(
+        el,
+        [{ opacity: 0 }, { opacity: 1 }],
+        344,
+        757 + 540 * Math.max(0, step - 1),
+        EASE,
+        'backwards'
+      );
+      return true;
+    }
     if (comparing && fx === 'area') {
       animate(el, [{ opacity: 0 }, { opacity: 1 }], 540, 1390, EASE, 'backwards');
       return true;
@@ -5304,17 +5338,195 @@ globalThis.DeckFX = (() => {
     return false;
   }
 
+  // 轻量放映。全页共用一个按需唤醒的计时器，动画落定后停止更新。
+  // 系统减少动态效果优先。只有本次打开后用户明确选择的动效可以覆盖它。
+  const nativeMotion =
+    typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+  const powerOptions = ['auto', 'full', 'lite', 'spare', 'static'];
+  const inPage = typeof document !== 'undefined' && typeof location !== 'undefined';
+  const initialMotion =
+    inPage &&
+    (new URLSearchParams(location.search).get('motion') || document.documentElement.dataset.motion);
+  const hardware = inPage ? navigator.hardwareConcurrency || 8 : 8,
+    ram = inPage ? navigator.deviceMemory || 8 : 8;
+  const defaultTier = hardware <= 2 || ram <= 2 ? 'spare' : hardware <= 4 || ram <= 4 ? 'lite' : 'full';
+  let requested = powerOptions.includes(initialMotion) ? initialMotion : 'auto',
+    tier = defaultTier,
+    consent = false;
+  const reduced = {
+    get matches() {
+      return requested === 'static' || (nativeMotion.matches && !consent);
+    },
+  };
+  const powerLevel = () => (reduced.matches ? 'static' : requested === 'auto' ? tier : requested);
+  const economy = () => powerLevel() !== 'full';
+  const powerState = () => ({
+    active: powerLevel(),
+    requested,
+    automatic: requested === 'auto',
+    system: nativeMotion.matches,
+    rate: { spare: 10, lite: 20, full: null, static: 0 }[powerLevel()],
+  });
+  function powerEvent() {
+    if (!inPage) return;
+    if (economy()) {
+      for (const style of document.querySelectorAll('style[data-rollstyle]')) style.remove();
+      opticsCache.clear();
+    }
+    document.dispatchEvent(new CustomEvent('deckpower', { detail: powerState() }));
+  }
+  function setPower(next) {
+    if (!powerOptions.includes(next)) throw new TypeError('未知放映模式');
+    stopFX();
+    requested = next;
+    consent = nativeMotion.matches && next !== 'auto' && next !== 'static';
+    if (next === 'auto') tier = defaultTier;
+    powerEvent();
+    return powerState();
+  }
+  function adaptPower(ms) {
+    if (requested !== 'auto' || reduced.matches) return;
+    const next = ms >= 1080 ? 'spare' : ms >= 475 && tier === 'full' ? 'lite' : tier;
+    if (next !== tier) {
+      tier = next;
+      powerEvent();
+    }
+  }
+  nativeMotion.addEventListener?.('change', (event) => {
+    consent = false;
+    if (event.matches) stopFX();
+    powerEvent();
+  });
+
+  // Web Animations 负责原有曲线插值。轻量模式下不启动逐帧运行的时间轴。
+  // 同一批元素共享时间原点。错过的采样直接跳过，暂停、拖动和重播沿用同一接口。
+  let wake = 0,
+    origin = null,
+    lastPaint = -Infinity,
+    dormant = false;
+  const pulsePeriod = () => (powerLevel() === 'spare' ? 100 : 50);
+  const ticking = new Set();
+  function cancelWake() {
+    if (!ticking.size) {
+      if (wake) clearTimeout(wake);
+      wake = 0;
+      lastPaint = -Infinity;
+    }
+  }
+  function enqueue(job) {
+    ticking.add(job);
+    if (wake && !dormant) return;
+    if (wake) clearTimeout(wake);
+    dormant = false;
+    wake = setTimeout(paintSample, Math.max(0, lastPaint + pulsePeriod() - performance.now()));
+  }
+  function paintSample() {
+    wake = 0;
+    const t = performance.now(),
+      period = pulsePeriod();
+    lastPaint = t;
+    let next = Infinity;
+    for (const job of ticking) next = Math.min(next, job.sample(t, period));
+    if (!ticking.size || next === Infinity) return;
+    dormant = next > period;
+    wake = setTimeout(paintSample, Math.max(5, Math.max(period, next) - (performance.now() - t)));
+  }
+  function animationTrack(el, frames, opts) {
+    if (!economy()) return el.animate(frames, opts);
+    // Attach an idle effect instead of scheduling one native timeline per layer.
+    const track = new Animation(new KeyframeEffect(el, frames, opts), document.timeline);
+    track.currentTime = 0;
+    if (origin === null) {
+      origin = performance.now();
+      queueMicrotask(() => {
+        origin = null;
+      });
+    }
+    let epoch = origin,
+      elapsed = 0,
+      state = 'running',
+      rate = 1,
+      end = null,
+      delay = 0;
+    const oneCut = opts.easing === 'steps(1,end)';
+    const clock = (t) => elapsed + (state === 'running' ? (t - epoch) * rate : 0);
+    function hold() {
+      ticking.delete(job);
+      cancelWake();
+    }
+    const job = {
+      effect: track.effect,
+      get playState() {
+        return state;
+      },
+      get currentTime() {
+        return clock(performance.now());
+      },
+      set currentTime(ms) {
+        epoch = performance.now();
+        elapsed = ms;
+        track.currentTime = ms;
+        if (state === 'running') enqueue(job);
+      },
+      get playbackRate() {
+        return rate;
+      },
+      set playbackRate(value) {
+        const t = performance.now();
+        elapsed = clock(t);
+        epoch = t;
+        rate = value;
+        if (state === 'running') enqueue(job);
+      },
+      play() {
+        if (state !== 'paused') return;
+        epoch = performance.now();
+        state = 'running';
+        enqueue(job);
+      },
+      pause() {
+        if (state !== 'running') return;
+        elapsed = clock(performance.now());
+        state = 'paused';
+        track.currentTime = elapsed;
+        hold();
+      },
+      cancel() {
+        state = 'idle';
+        elapsed = 0;
+        hold();
+        track.cancel();
+      },
+      sample(t, period) {
+        if (end === null) {
+          const timing = track.effect.getComputedTiming();
+          end = timing.endTime;
+          delay = oneCut ? end : timing.delay;
+        }
+        const value = clock(t);
+        if (value >= end || (!oneCut && end - value < period * 0.15 * rate)) {
+          elapsed = end;
+          state = 'finished';
+          hold();
+          track.currentTime = end;
+          job.onfinish?.();
+          return Infinity;
+        }
+        if (value < delay) return (delay - value) / rate;
+        track.currentTime = value;
+        return Math.min(period, (end - value) / rate);
+      },
+    };
+    enqueue(job);
+    return job;
+  }
+
   // Playback is exclusive. Starting another instance cancels outstanding actions.
   // All movement uses transform and opacity. Chart geometry is fixed before playback.
   let version = 0,
     animations = [],
-    resetFX = [],
-    performanceMode = false;
-  const lengths = new WeakMap(),
-    reduced =
-      typeof matchMedia === 'function'
-        ? matchMedia('(prefers-reduced-motion: reduce)')
-        : { matches: false };
+    resetFX = [];
+  const lengths = new WeakMap();
   function stopFX() {
     version++;
     for (const x of animations) x.cancel();
@@ -5328,7 +5540,6 @@ globalThis.DeckFX = (() => {
       !root ||
       fast ||
       reduced.matches ||
-      performanceMode ||
       document.body.matches('.reading,.plain') ||
       !root.animate ||
       root.classList.contains('backup')
@@ -5339,22 +5550,53 @@ globalThis.DeckFX = (() => {
     if (plan.length > MAXFX) return;
     const effect = (el, frames, duration, delay = 0, easing = 'linear', fill = 'both') => {
       if (animations.length >= MAXFX) return;
-      const a = el.animate(frames, { duration, delay, easing, fill });
+      const a = animationTrack(el, frames, { duration, delay, easing, fill });
       animations.push(a);
       return a;
     };
     const run = (el, from, to, duration, delay, easing = EASE) => {
-      const a = el.animate([from, to], { duration, delay, easing, fill: 'backwards' });
+      const a = animationTrack(el, [from, to], { duration, delay, easing, fill: 'backwards' });
       animations.push(a);
       return a;
     };
+    const lean = economy();
     for (const { el, fx, step } of plan) {
+      if (lean && !keepMotion(el, fx)) continue;
+      if (lean && fx === 'type') {
+        const drop = root.matches('.cover') ? 9 : 5;
+        run(
+          el,
+          { transform: 'translateY(' + drop + 'px) scale(.958)', opacity: 0.27 },
+          { transform: 'none', opacity: 1 },
+          1050,
+          76 + 140 * step,
+          'cubic-bezier(.19,.71,.19,1)'
+        );
+        continue;
+      }
       if (
         (el.closest('.schema-side') && !el.closest('.blueprint')) ||
         (el.closest('.wide-interior') && el.closest('.blueprint'))
       )
         continue;
       const delay = BEAT * step;
+      if (
+        lean &&
+        powerLevel() === 'spare' &&
+        ['point', 'rise-label', 'stoplabel', 'arrival', 'area'].includes(fx)
+      ) {
+        // 只更新一次读数。折线、柱、指针照常运动，标签停在最终坐标。
+        const reveal = (node, frames, duration, wait = 0) =>
+          effect(
+            node,
+            [{ opacity: 0 }, { opacity: 1 }],
+            1,
+            wait + Math.min(duration * 0.37, 145),
+            'steps(1,end)',
+            'backwards'
+          );
+        if (instrument(el, fx, step, reveal)) continue;
+      }
       if (expose(el, fx, step, effect) || instrument(el, fx, step, effect)) continue;
       const transform = (
         from,
@@ -5480,16 +5722,14 @@ globalThis.DeckFX = (() => {
         if (!Number.isFinite(num) || num <= 0 || num > 1e8 || f > 6) continue;
         const hand = el.closest('.main-kpi,.principal-box')?.querySelector('[data-fx=needle]');
         const arc = Number(hand?.dataset.deg || 0);
+        const formatter = new Intl.NumberFormat('en-US', {
+          minimumFractionDigits: f,
+          maximumFractionDigits: f,
+          useGrouping: m[2].includes(','),
+        });
         const v = Array.from(
           { length: 16 },
-          (_, i) =>
-            (i ? m[1] : '') +
-            (num * (hand ? i / 16 : 1 - (1 - i / 16) ** 2)).toLocaleString('en-US', {
-              minimumFractionDigits: f,
-              maximumFractionDigits: f,
-              useGrouping: m[2].includes(','),
-            }) +
-            m[3]
+          (_, i) => (i ? m[1] : '') + formatter.format(num * (hand ? i / 16 : 1 - (1 - i / 16) ** 2)) + m[3]
         );
         const roller = document.createElement('span');
         roller.className = 'odometer';
@@ -5558,66 +5798,178 @@ globalThis.DeckFX = (() => {
         delay
       );
     }
-    stageIntro(root);
+    if (lean) lightIntro(root);
+    else stageIntro(root);
     guardMotion(root, stamp);
   }
-  function guardMotion(root, stamp = version) {
-    let count = 0,
-      slow = 0,
-      prev = 0,
-      trimmed = false;
-    function shed() {
-      const layer = (a) =>
-        a.effect?.target?.matches(
-          '.negative,.step-film .splice,.sunray,.optic .lensplane,.stage-fade,.opening-imprint,[data-fx="tracer"],[data-fx="glide"],.page-dissolve,.detail-track,.live-ink,.table-scan,.stage-glint,.travelling-rule'
-        );
-      for (const a of animations) if (layer(a)) a.cancel();
-      animations = animations.filter((a) => !layer(a));
+  // 不在整屏贴图、整张表、整列或照片上逐帧作变换。保留数据图形及其读数。
+  const dataMoves = new Set(
+    'bar downbar reverse extend area draw point needle sector count tributary stream spine arrival transit rise-label stoplabel beacon'.split(
+      ' '
+    )
+  );
+  function keepMotion(el, fx) {
+    if (dataMoves.has(fx) || fx === 'type') return true;
+    if (fx === 'tracer') return powerLevel() === 'lite';
+    if (fx === 'rack') return !!el.closest('.front') && !el.classList.contains('showcase');
+    if (fx === 'slice' || fx === 'layer') return !!el.closest('svg');
+    return false;
+  }
+  function edgeCue(root, target, delay = 0) {
+    if (!target || !canMove(root) || animations.length >= MAXFX) return;
+    const rect = alignRow(target, root);
+    if (!rect || rect.h < 1) return;
+    const rail = annotation(root, 'cpu-mark');
+    rail.style.cssText =
+      'left:' + Math.max(2, rect.x - 10) + 'px;top:' + rect.y + 'px;height:' + rect.h + 'px';
+    onTrack(
+      rail,
+      [
+        { transform: 'scaleY(.01)', opacity: 0.18 },
+        { transform: 'scaleY(1)', opacity: 1, offset: 0.53 },
+        { opacity: 0.96, offset: 0.76 },
+        { transform: 'scaleY(1)', opacity: 0 },
+      ],
+      1030,
+      delay,
+      scoreClock.glide,
+      'none'
+    );
+  }
+  function readSpine(root, rows) {
+    if (!rows.length) return;
+    const a = alignRow(rows[0], root),
+      b = alignRow(rows.at(-1), root);
+    if (!a || !b) return;
+    const run = Math.max(0, b.y + b.h - a.y),
+      left = a.x - 10;
+    const guide = annotation(root, 'cpu-mark'),
+      head = annotation(root, 'cpu-mark cpu-head');
+    guide.style.cssText = 'left:' + left + 'px;top:' + a.y + 'px;height:' + run + 'px';
+    head.style.cssText = 'left:' + (left - 2) + 'px;top:' + a.y + 'px;height:' + a.h + 'px';
+    const ms = 1050 + rows.length * 48;
+    onTrack(
+      guide,
+      [
+        { transform: 'scaleY(0)', opacity: 0.38 },
+        { transform: 'scaleY(1)', opacity: 0.88, offset: 0.79 },
+        { transform: 'scaleY(1)', opacity: 0 },
+      ],
+      ms,
+      105,
+      'cubic-bezier(.28,.08,.23,.96)',
+      'none'
+    );
+    onTrack(
+      head,
+      [
+        { transform: 'translateY(0)', opacity: 0.13 },
+        { opacity: 1, offset: 0.14 },
+        { transform: 'translateY(' + (run - a.h) + 'px)', opacity: 1, offset: 0.79 },
+        { opacity: 0 },
+      ],
+      ms,
+      105,
+      'cubic-bezier(.28,.08,.23,.96)',
+      'none'
+    );
+  }
+  // A moving specular highlight follows the two real edges of the illustrated die.
+  // Coordinates are fractions of its fixed plate, not of the audience viewport.
+  function copper(root) {
+    const plane = $('.poster .lensplane', root);
+    if (!plane) return;
+    const streak = annotation(plane, 'cpu-streak');
+    const w = plane.offsetWidth,
+      h = plane.offsetHeight;
+    const tr = (x, y, angle) => 'translate(' + x * w + 'px,' + y * h + 'px) rotate(' + angle + 'deg)';
+    const light = [
+      { transform: tr(0.32, 0.2, 19), opacity: 0 },
+      { opacity: 0.98, offset: 0.12 },
+      { transform: tr(0.563, 0.359, 19), opacity: 0.92, offset: 0.55 },
+      { transform: tr(0.57, 0.36, -19), opacity: 1, offset: 0.58 },
+      { transform: tr(0.74, 0.254, -19), opacity: 0 },
+    ];
+    onTrack(streak, light, 2020, 92, 'cubic-bezier(.37,.07,.26,.98)', 'none');
+    if (powerLevel() === 'lite') {
+      const echo = annotation(plane, 'cpu-streak');
+      onTrack(
+        echo,
+        [
+          { transform: tr(0.33, 0.327, 21), opacity: 0 },
+          { opacity: 0.74, offset: 0.26 },
+          { transform: tr(0.557, 0.521, 21), opacity: 0.88, offset: 0.57 },
+          { transform: tr(0.572, 0.52, -22), opacity: 0.86, offset: 0.61 },
+          { transform: tr(0.72, 0.393, -22), opacity: 0 },
+        ],
+        1740,
+        592,
+        scoreClock.glide,
+        'none'
+      );
     }
+  }
+  function lightIntro(root) {
+    if (!canMove(root) || !root.matches('.cinema-page') || root.closest('.film-shot')) return;
+    if (root.matches('.cover')) {
+      copper(root);
+      return;
+    }
+    const grid = $$('.matrix:not(.compare) tbody tr,.outline tbody tr', root);
+    if (grid.length) {
+      readSpine(root, grid);
+      return;
+    }
+    if (root.matches('.section-divider')) return;
+    if (animations.length) return;
+    const groups = readingBeats(root);
+    const anchors = groups.length
+      ? groups.slice(0, 5).map((h) => h[0])
+      : [$('h1,h2,blockquote,.verdict-strip', root)];
+    for (const [i, el] of anchors.entries()) edgeCue(root, el, 100 + i * 185);
+    const lead = $('h1,.action-lead,blockquote', root);
+    if (lead && lead !== anchors[0]) raise(lead, 13, 710, 0);
+  }
+  // Slow refresh is a reason to spend fewer frames on decoration. It must never
+  // latch the next page in a state in which graphs and reading cues cannot play.
+  function guardMotion(root, stamp = version) {
+    if (requested !== 'auto' || economy() || !animations.length) return;
+    let count = 0,
+      prev = 0,
+      slow = 0,
+      cost = 0;
     function check(t) {
-      if (stamp !== version || document.hidden) return;
-      if (prev) slow = t - prev > 23 ? slow + 1 : Math.max(0, slow - 0.35);
-      prev = t;
-      if (slow >= 3) {
-        if (!trimmed) {
-          shed();
-          trimmed = true;
-          slow = 0;
+      if (stamp !== version || document.hidden || economy()) return;
+      if (prev) {
+        const ms = t - prev;
+        if (ms >= 27) {
+          slow++;
+          cost += ms;
         } else {
-          performanceMode = true;
-          stopFX();
-          recoverBudget();
+          slow = cost = 0;
+        }
+        if (slow >= 4) {
+          tier = cost / slow >= 62 ? 'spare' : 'lite';
+          powerEvent();
+          const extra = (a) =>
+            a.effect.target.matches(
+              '.negative,.splice,.sunray,.optic .lensplane,.stage-fade,.opening-imprint,.movie-prose,.table-scan,.stage-glint,.burn,[data-fx="row"],[data-col]'
+            );
+          for (const a of animations) if (extra(a)) a.cancel();
+          animations = animations.filter((a) => !extra(a));
+          if (
+            !root.closest('.film-shot') &&
+            root.matches('.cover,.section-divider,.big-table,.split-plates')
+          )
+            lightIntro(root);
           return;
         }
       }
-      if (
-        ++count < (root.classList.contains('film-shot') ? 480 : 186) &&
-        animations.some((a) => a.playState === 'running')
-      )
-        requestAnimationFrame(check);
+      prev = t;
+      if (++count < 38 && animations.some((a) => a.playState === 'running')) requestAnimationFrame(check);
     }
     requestAnimationFrame(check);
   }
-  function recoverBudget() {
-    let previous = 0,
-      steady = 0,
-      rounds = 0;
-    const sample = (t) => {
-      if (!performanceMode) return;
-      steady = previous && t - previous < 19 ? steady + 1 : 0;
-      previous = t;
-      if (steady >= 54) {
-        performanceMode = false;
-        return;
-      }
-      if (++rounds < 200) requestAnimationFrame(sample);
-    };
-    requestAnimationFrame(sample);
-  }
-  // A late notification that motion was restored must not cancel a fresh shot.
-  reduced.addEventListener?.('change', (event) => {
-    if (event.matches) stopFX();
-  });
 
   // Geometry and timing for live edits. No frame loop ever writes pixels or chart data.
   // The arrays are in the SVG's own coordinates, even on a scaled projection surface.
@@ -5636,13 +5988,12 @@ globalThis.DeckFX = (() => {
       root.isConnected &&
       root.animate &&
       !reduced.matches &&
-      !performanceMode &&
       !document.body.matches('.reading,.plain')
     );
   }
   function onTrack(el, frames, duration, delay = 0, easing = scoreClock.ease, fill = 'backwards') {
     if (!el || !canMove(el) || animations.length >= MAXFX) return null;
-    const a = el.animate(frames, { duration, delay, easing, fill });
+    const a = animationTrack(el, frames, { duration, delay, easing, fill });
     animations.push(a);
     return a;
   }
@@ -5853,7 +6204,7 @@ globalThis.DeckFX = (() => {
       'px;top:' +
       (box.top - outer.top) / scale +
       'px;width:' +
-      (box.width / scale + 3) +
+      (economy() ? 6 : box.width / scale + 3) +
       'px;height:' +
       box.height / scale +
       'px';
@@ -5896,6 +6247,13 @@ globalThis.DeckFX = (() => {
     const to = marker?.getBoundingClientRect(),
       base = layer.getBoundingClientRect(),
       k = base.width / 1920;
+    if (economy()) {
+      const figure = $('.lp-figure', layer),
+        svg = $('svg', figure || layer);
+      if (!first && !(priorChart && svg && shiftPlot(priorChart, svg)) && figure) play(figure);
+      if (source && to && k) rowGlide(source, marker);
+      return;
+    }
     if (first) {
       onTrack(layer, [{ opacity: 0.14 }, { opacity: 1 }], 445);
       raise($('.lp-heading', layer), -24, 700, 126);
@@ -6266,7 +6624,7 @@ globalThis.DeckFX = (() => {
     }
     if (first.matches('.mile')) timePulse(root, items, from);
     const film = $('.splice', first);
-    if (film) {
+    if (film && !economy()) {
       onTrack(
         film,
         [
@@ -6446,7 +6804,7 @@ globalThis.DeckFX = (() => {
     if (!canMove(previous) || !next || previous.querySelector('.loupe')) return null;
     const optic = $('.chapter-art', previous),
       arrival = $('.backlight', next);
-    if (optic && arrival && arrival.dataset.source === optic.dataset.source) {
+    if (!economy() && optic && arrival && arrival.dataset.source === optic.dataset.source) {
       const box = alignRow($('.lensplane', optic), previous);
       return box ? { type: 'crop', box } : null;
     }
@@ -6513,9 +6871,22 @@ globalThis.DeckFX = (() => {
     for (const a of animations) {
       const node = a.effect.target;
       if (node.closest('.allot') && !node.contains(total)) {
-        const delay = node.closest('.allot-rows') ? 1030 : node.closest('.streams') ? 712 : 622;
+        const delay = node.closest('.allot-rows') ? 1030 : node.closest('.streams') ? 712 : 1080;
+        if (node.matches('.action-lead'))
+          a.effect.setKeyframes([
+            { opacity: 0, transform: 'translateY(7px)' },
+            { opacity: 1, transform: 'none' },
+          ]);
         a.effect.updateTiming({ delay: a.effect.getTiming().delay + delay });
       }
+    }
+    if (economy()) {
+      // The total first crosses the future labels. Wait for it to clear their
+      // column, then show the plan in one change, never a full-table blend.
+      const rows = $('.allot-rows', root),
+        lead = $('.allot-title .action-lead', root);
+      if (rows) onTrack(rows, [{ opacity: 0 }, { opacity: 1 }], 1, 1120, 'steps(1,end)');
+      if (lead) onTrack(lead, [{ opacity: 0 }, { opacity: 1 }], 375, 1100);
     }
     const origin = total.style.transformOrigin;
     total.style.transformOrigin = x - (total.getBoundingClientRect().left - outer.left) / k + 'px center';
@@ -6842,6 +7213,7 @@ globalThis.DeckFX = (() => {
       [33, [45, 52, 57, 62, 64, 69], [76, 74, 69, 64], 0.34],
       [38, [50, 57, 62, 66, 69, 76], [74, 81, 76, 78, 74], 0.71],
     ];
+    if (economy()) return lightScore(context, score);
     let seed = 24176;
     const random = () => {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -7254,7 +7626,93 @@ globalThis.DeckFX = (() => {
       }
       return { index, seconds, offset, sources: active.size };
     }
-    return { cue, stop };
+    function dispose() {
+      stop();
+      mute.disconnect();
+      returnGain.disconnect();
+      delay.disconnect();
+      master.disconnect();
+      convolver.disconnect();
+    }
+    return { cue, stop, dispose, light: false };
+  }
+
+  // 轻量编制沿用同一和声、主旋律和切点。单声道包络取代混响卷积、延迟线和噪声滤波。
+  function lightScore(context, score) {
+    const active = new Set();
+    function stop() {
+      const at = context.currentTime;
+      for (const [source, gain] of active) {
+        if (gain.gain.cancelAndHoldAtTime) gain.gain.cancelAndHoldAtTime(at);
+        else gain.gain.cancelScheduledValues(at);
+        gain.gain.setTargetAtTime(0.0001, at, 0.006);
+        source.stop(at + 0.04);
+      }
+      active.clear();
+    }
+    function cue(index, seconds, offset = 0, screen) {
+      if (
+        !Number.isFinite(seconds) ||
+        seconds <= 0 ||
+        seconds > 90 ||
+        !Number.isFinite(offset) ||
+        offset < 0 ||
+        offset >= seconds
+      )
+        return;
+      stop();
+      const [bass, pad, notes, level] = score[index % score.length];
+      const cut = cutLength[index] || 1.12,
+        base = context.currentTime + 0.018;
+      function voice(note, at, len, gain, rise = 0.014, shape = 'sine') {
+        const start = Math.max(at, offset),
+          left = Math.min(seconds, at + len) - start;
+        if (left < 0.055) return;
+        const source = context.createOscillator(),
+          envelope = context.createGain(),
+          t = base + start - offset;
+        source.type = shape;
+        source.frequency.value = 440 * 2 ** ((note - 69) / 12);
+        const peak = gain * level * Math.exp((-2.6 * (start - at)) / len);
+        envelope.gain.value = 0.0001;
+        envelope.gain.setValueAtTime(0.0001, t);
+        envelope.gain.linearRampToValueAtTime(peak, t + Math.min(left * 0.28, rise));
+        envelope.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak * 0.052), t + left * 0.92);
+        envelope.gain.linearRampToValueAtTime(0, t + left);
+        source.connect(envelope);
+        envelope.connect(context.destination);
+        const channel = [source, envelope];
+        active.add(channel);
+        source.onended = () => {
+          active.delete(channel);
+          source.disconnect();
+          envelope.disconnect();
+        };
+        source.start(t);
+        source.stop(t + left);
+      }
+      voice(bass, 0, cut + 1.8, 0.145, 0.059, 'triangle');
+      voice(pad[2], 0.026, cut + 1.12, 0.086, 0.27);
+      voice(bass + 12, cut, seconds - cut, 0.134, 0.054);
+      voice(pad[1], cut + 0.07, seconds - cut, 0.094, 0.67, 'triangle');
+      const step = (seconds - cut - 0.45) / notes.length;
+      for (const [j, midi] of notes.entries()) {
+        const t = cut + j * step;
+        voice(midi, t, Math.min(step * 1.79, 2.08), 0.112);
+        if (j % 2 === 0) voice(midi + 12, t + 0.012, 0.71, 0.023);
+      }
+      const n = screen?.bars || screen?.lines || 0;
+      for (let j = 0; j < n; j++)
+        voice(
+          pad[(j + 2) % pad.length],
+          cut + (screen?.bars ? 0.418 : 0.523) + j * (screen?.bars ? 0.576 : 1.01),
+          0.61,
+          0.067
+        );
+      if (screen?.meter) voice(pad[4] + 12, cut + screen.meter, 1.51, 0.052);
+      return { index, seconds, offset, sources: active.size };
+    }
+    return { cue, stop, dispose: stop, light: true };
   }
 
   // The director works on normalized data. A manuscript uses its own fields and page numbers.
@@ -7681,15 +8139,16 @@ globalThis.DeckFX = (() => {
   // A shot combines a short establishing view, a motivated cut and a data layer.
   // One bounded WAAPI timeline can be paused, replayed and scrubbed without a paint loop.
   function direct(root, duration = 7000, shot = 0, offset = 0) {
-    if (reduced.matches || performanceMode || !root || !root.animate) return;
+    if (reduced.matches || !root || !root.animate) return;
     play(root);
-    const base = animations.slice();
+    const base = animations.slice(),
+      lean = economy();
     const cut = Math.round((cutLength[shot] || 1.28) * 1000);
     const insert = $('.cold-open', root),
       hold = $('.shot-bed', root);
     const add = (el, frames, ms = duration, delay = 0, easing = 'linear', fill = 'both') => {
       if (!el || animations.length >= MAXFX) return;
-      const a = el.animate(frames, { duration: ms, delay, easing, fill });
+      const a = animationTrack(el, frames, { duration: ms, delay, easing, fill });
       animations.push(a);
       return a;
     };
@@ -7784,7 +8243,7 @@ globalThis.DeckFX = (() => {
       a.effect.updateTiming({ delay: shift + timing.delay });
     }
     // A clean cut is preferable to moving two complete frames on a software rasterizer.
-    const dissolve = shot === 9 || shot === 4 || shot === 8;
+    const dissolve = !lean && (shot === 9 || shot === 4 || shot === 8);
     if (dissolve) {
       add(
         insert,
@@ -7797,7 +8256,7 @@ globalThis.DeckFX = (() => {
       );
     } else add(insert, [{ opacity: 1 }, { opacity: 0 }], cut, 0, 'steps(1,end)');
     const imprint = $('.opening-imprint', root);
-    if (imprint) {
+    if (imprint && !lean) {
       add(
         imprint,
         [
@@ -7860,7 +8319,7 @@ globalThis.DeckFX = (() => {
       }
       rise(lead, cut + 918, 836, 28);
       rise(detail, cut + (shot === 4 || shot === 5 ? 3390 : 1790), 773, 21);
-      if (!root.classList.contains('act-measure'))
+      if (!lean && !root.classList.contains('act-measure'))
         add(
           copy,
           [{ transform: 'translateX(' + -12 * travel + 'px)' }, { transform: 'translateX(0)' }],
@@ -7871,10 +8330,10 @@ globalThis.DeckFX = (() => {
     }
     rise($('.source-tag', root), cut + 336, 680, 12);
     const figure = $('.action-figure', root);
-    if (figure && !figure.closest('.principal-box')) rise(figure, cut + 285, 826, 40);
-    if (figure?.closest('.principal-box')) add(figure, [{ opacity: 0 }, { opacity: 1 }], 492, cut);
+    if (!lean && figure && !figure.closest('.principal-box')) rise(figure, cut + 285, 826, 40);
+    if (!lean && figure?.closest('.principal-box')) add(figure, [{ opacity: 0 }, { opacity: 1 }], 492, cut);
     for (const [i, el] of $$('[data-marker]', root).entries()) rise(el, cut + 800 + i * 724, 741, 47);
-    if (shot === 8 || shot === 9)
+    if (!lean && (shot === 8 || shot === 9))
       add(
         $('.stage-fade', root),
         [
@@ -8887,7 +9346,6 @@ globalThis.DeckFX = (() => {
     if (
       !still &&
       !reduced.matches &&
-      !performanceMode &&
       !item.matches('.slope>g') &&
       animations.filter((a) => a.playState === 'running').length < MAXFX &&
       animations.length < MAXFX
@@ -8906,7 +9364,8 @@ globalThis.DeckFX = (() => {
         root.append(rail);
         resetFX.push(() => rail.remove());
         animations.push(
-          rail.animate(
+          animationTrack(
+            rail,
             [
               { transform: 'scaleY(.005)', opacity: 0.32 },
               { transform: 'scaleY(1)', opacity: 1 },
@@ -9012,15 +9471,17 @@ globalThis.DeckFX = (() => {
       if (match && !picked) match.classList.add('chosen');
       if (!still) play(picked ? el.parentElement : el);
     }
-    if (!still && !isLine && !row && !reduced.matches && !performanceMode) {
-      onTrack(
-        el,
-        [
-          { opacity: 0.56, transform: 'translateX(-6px)' },
-          { opacity: 1, transform: 'none' },
-        ],
-        370
-      );
+    if (!still && !isLine && !row && !reduced.matches) {
+      if (economy()) edgeCue(root, el);
+      else
+        onTrack(
+          el,
+          [
+            { opacity: 0.56, transform: 'translateX(-6px)' },
+            { opacity: 1, transform: 'none' },
+          ],
+          370
+        );
       if (!picked) illuminate(root, [el], clockAt);
       guardMotion(root);
     }
@@ -9199,6 +9660,15 @@ globalThis.DeckFX = (() => {
     ],
   ];
   const sourceMap = {
+    animationTrack,
+    lightScore,
+    guardMotion,
+    lightIntro,
+    edgeCue,
+    readSpine,
+    copper,
+    keepMotion,
+    setPower,
     negativeCrystal,
     fillGrid,
     tableCard,
@@ -9352,7 +9822,7 @@ globalThis.DeckFX = (() => {
 
   // Editor-facing contract. The model provides content, never executable markup.
   // Short layout packets deliberately omit stock, source text and user photographs.
-  const edition = 'daylight-3.0';
+  const edition = 'daylight-3.1';
   const policy = Object.freeze({
     theme: '浅色',
     artboard: [1920, 1080],
@@ -9450,7 +9920,7 @@ globalThis.DeckFX = (() => {
       '明细表每行与表头同列，超过 15 行保留原序自动分盘。指标和单位一起保留。选择 graph 只决定柱形或折线，focusRow 从 1 计。有实绩和目标时在表头写明。混合单位或口径不一致时不要强画趋势。',
       '内部图片用授权图号。image-hero 配一张，chart-insight 的 figures 配 1 至 4 张。ratio 用 [IMG 16:9] 等比例，ref 仅填不含扩展名的图号。保留图注、时间与适用范围。缺图不要用无关示意图冒充证据。',
       '从结构检查开始。按报告的 path、msg、fix 定位原声明，修改前先读原始材料。禁止为了通过检查缩放字体、改数、删掉数据或省略限定条件。版面超限先缩写重复语句，把解释移至 notes，必要时调整同章内的分组。每轮都重查整稿。',
-      '以 P08 为例。先取 node effects.js card P08 ，再用 node effects.js review draft/P08.json --pages=60 检查。原表为 UTF-8 TSV 时先运行 node effects.js table-card P08，按任务单直接导表并逐格核对。整稿用 node effects.js status draft --pages=60 --compact 查缺页，运行 node effects.js check draft --pages=60 --compact 和 node effects.js build draft report-v01.html --pages=60 --compact。检查与构建有图时都加 --images=figures。无命令行时在 master.html 按 I，完成单页检查后再整稿换入。仅结构通过不能宣称画面通过。',
+      '以 P08 为例。先取 node effects.js card P08 ，再用 node effects.js review draft/P08.json --pages=60 检查。原表为 UTF-8 TSV 时先运行 node effects.js table-card P08，按任务单直接导表并逐格核对。整稿用 node effects.js status draft --pages=60 --compact 查缺页，运行 node effects.js check draft --pages=60 --compact 和 node effects.js build draft report-v01.html --pages=60 --compact。低配内网机给 check 和 build 均加 --lite，有图时都加 --images=figures。无命令行时在 master.html 按 I，完成单页检查后整稿换入，勾选低配放映单文件。确认页数、图号、时长不变，保留全部业务数据。仅结构通过不能宣称画面通过。',
       '只在渲染报告 ok 为 true、总页数正确、每页问题为空、配图解码成功且单文件不超过 8,000,000 字节时交付。列出需人工核实的事实、计量口径及画面示意。禁止对外发布。',
     ];
     if (layout)
@@ -9586,7 +10056,12 @@ globalThis.DeckFX = (() => {
       html.slice(b + right.length)
     );
   }
-  function packEdition(source, limit = policy.limit, keepExample = false) {
+  function packEdition(source, limit = policy.limit, keepExample = false, light = false) {
+    if (light)
+      source = source.replace(
+        /<html lang="zh-CN"(?: data-motion="(?:lite|spare)")?/,
+        '<html lang="zh-CN" data-motion="' + (light === 'spare' ? 'spare' : 'lite') + '"'
+      );
     const bytes = (t) =>
       typeof TextEncoder === 'function'
         ? new TextEncoder().encode(t).length
@@ -9600,7 +10075,7 @@ globalThis.DeckFX = (() => {
       end = html.indexOf(right, start + 1);
     const remaining = { ...reels },
       stocks = { ...printStock };
-    if (start >= 0 && end > start && size > limit) {
+    if (start >= 0 && end > start && (size > limit || light)) {
       const before = html.slice(0, start + left.length),
         after = html.slice(end);
       const compose = () =>
@@ -9617,7 +10092,7 @@ globalThis.DeckFX = (() => {
         delete remaining[key];
       }
       const overhead = bytes(compose());
-      let free = limit - overhead - 240;
+      let free = light ? 0 : limit - overhead - 240;
       // Keep the tail of every reserved sequence, never skip samples inside one.
       // A smaller file thus has shorter motion and ends at exactly the same still.
       const requests = [
@@ -11449,6 +11924,9 @@ h3,
     overflow: hidden;
     height: 1.18em;
     width: 100%;
+  }
+  .has-dial .counting {
+    text-align: center;
   }
   .odometer,
   .odometer span {
@@ -14781,6 +15259,41 @@ body.live:not(.reading, .plain) #deck .active .showcase {
   background: #ab4703;
   transform-origin: left center;
 }
+
+/* 轻量模式的行标与微距反光。视觉焦点以外的区域只需绘制一次。 */
+.cpu-mark,
+.cpu-streak {
+  display: block;
+  position: absolute;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 5;
+}
+.cpu-mark {
+  width: 4px;
+  transform-origin: center top;
+  background: linear-gradient(#0e6571, #007a77);
+}
+.cpu-mark.cpu-head {
+  width: 8px;
+  background: linear-gradient(#ffc36d, #a94b08);
+  border-radius: 1px;
+}
+.cpu-streak {
+  left: -112px;
+  top: -20px;
+  width: 224px;
+  height: 40px;
+  background:
+    radial-gradient(ellipse 50% 7%, #fff, #ffda84 44%, transparent),
+    radial-gradient(ellipse 44% 54%, #fffbd5 3%, #ffaa374f 50%, transparent);
+}
+@media print {
+  .cpu-mark,
+  .cpu-streak {
+    display: none;
+  }
+}
 `;
   // Standalone use requires a normal browser document. No fetch, build service or package is needed.
   // Display actual data with mount(el, pages[i], {pages, plate: 0}). The plate index is zero-based.
@@ -15080,12 +15593,17 @@ body.live:not(.reading, .plain) #deck .active .showcase {
     wire,
     rules: modelRules,
     css,
+    setPower,
+    adaptPower,
+    get power() {
+      return powerState();
+    },
     examples: demoList,
     get motions() {
       return animations;
     },
     get limited() {
-      return performanceMode;
+      return reduced.matches;
     },
     code: (name) => (Object.hasOwn(sourceMap, name) ? sourceMap[name].toString() : ''),
     // Low-level adapters are for the supplied player. Use the documented calls for new integrations.
@@ -15151,7 +15669,8 @@ if (typeof module !== 'undefined' && typeof require === 'function' && require.ma
     'node effects.js sample layout',
     'node effects.js code functionName',
     'node effects.js lint draft.json [--pages=60]',
-    'node effects.js check draft.json [--pages=60] [--images=figures] [--browser=path]',
+    'node effects.js check draft.json [--pages=60] [--images=figures] [--browser=path] [--lite]',
+    '加 --lite 可检查或生成默认轻量的单文件，保留业务配图。',
     'node effects.js build draft.json report.html [--pages=60] [--images=figures] [--browser=path]',
   ].join('\n');
   function fail(kind, msg, fix, field = 'pages') {
@@ -15293,7 +15812,7 @@ if (typeof module !== 'undefined' && typeof require === 'function' && require.ma
     }
     return out;
   }
-  function compose(data, images) {
+  function compose(data, images, light = false) {
     let html = read(path.join(__dirname, 'master.html'), '同目录的 master.html');
     const safe = (v) => JSON.stringify(v).replaceAll('<', '\\u003c');
     const replace = (a, b, body) => {
@@ -15319,7 +15838,7 @@ if (typeof module !== 'undefined' && typeof require === 'function' && require.ma
     html = html.replace('<html lang="zh-CN">', '<html lang="zh-CN" data-edition="manuscript">');
     if (!html.includes('<html lang="zh-CN" data-edition="manuscript">'))
       fail('母版', '无法识别演示版本', '请提供原始母版');
-    const packed = fx.packEdition(html);
+    const packed = fx.packEdition(html, fx.policy.limit, false, light);
     if (!packed.ok)
       fail('体积', '保留全部原图后仍超过 8 MB', '请在源材料中压缩图片或按章分册。不要删减行或业务事实');
     return packed;
@@ -15438,6 +15957,10 @@ if (typeof module !== 'undefined' && typeof require === 'function' && require.ma
         compact = true;
         continue;
       }
+      if (arg === '--lite' && !options.lite) {
+        options.lite = true;
+        continue;
+      }
       const m = arg.match(/^--(pages|images|browser|split)=(.+)$/);
       if (!m || m[1] in options) fail('参数', '参数未知或重复', '请运行 node effects.js --help');
       options[m[1]] = m[2];
@@ -15447,6 +15970,8 @@ if (typeof module !== 'undefined' && typeof require === 'function' && require.ma
     if (options.pages !== undefined && !/^[1-9]\d{0,5}$/.test(options.pages))
       fail('页数', '要求页数应为正整数', '例如 --pages=60');
     const total = Number(options.pages || fx.policy.slides);
+    if (options.lite && !['check', 'build'].includes(action))
+      fail('参数', '--lite 只适用于 check 或 build', '请核对命令');
     if (options.split !== undefined && action !== 'fill-table')
       fail('参数', '--split 只适用于 fill-table', '请核对命令');
     if (action === 'table-card' && position.length <= 3) {
@@ -15544,8 +16069,9 @@ if (typeof module !== 'undefined' && typeof require === 'function' && require.ma
     if (action === 'build' && (!/\.html$/i.test(dest) || fs.existsSync(dest)))
       fail('文件', '目标必须是新的 HTML 文件', '请换用未占用的 .html 文件名');
     const images = photos(data, options.images);
-    const packet = compose(data, images),
+    const packet = compose(data, images, options.lite),
       review = inspect(packet, options.browser);
+    if (options.lite) review.motion = 'lite';
     if (
       !review.ok ||
       review.pages !== data.length ||
