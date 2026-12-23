@@ -2357,13 +2357,13 @@ const powerOptions=['auto','full','lite','spare','static'];
 const inPage=typeof document!=='undefined'&&typeof location!=='undefined';
 const compactFile=inPage&&!!document.documentElement.dataset.motion;
 const initialMotion=inPage&&(new URLSearchParams(location.search).get('motion')||document.documentElement.dataset.motion);
-let requested=powerOptions.includes(initialMotion)?initialMotion:'auto',consent=false;
+let requested=powerOptions.includes(initialMotion)?initialMotion:'full',consent=false;
 const reduced={get matches(){return requested==='static'||nativeMotion.matches&&!consent}};
 const powerLevel=()=>reduced.matches?'static':compactFile&&['auto','full'].includes(requested)?'lite':requested==='auto'?'full':requested;
 const economy=()=>powerLevel()!=='full';
 // The limit changes sample density only. The same wall clock, stage boundaries
 // and source frames are used at every rate. No values persist outside this tab.
-let ceiling=30,rhythm=30,slowTicks=0,onTime=0;
+let ceiling=25,rhythm=ceiling,slowTicks=0,onTime=0;
 let lastSample=0,lastDue=0,totalSamples=0,largestStep=0,lateFrames=0;
 const intervals=new Float32Array(120);
 function resetSampler(){
