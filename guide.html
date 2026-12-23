@@ -202,9 +202,13 @@ footer{background:#edf3f4}
 
 <article id="show" class="split">
 <div><span class="eyebrow">01　/　SHOW</span><h2>现场怎么放</h2><p class="tone">打开 <a href="master.html">master.html</a> 即可离线放映。双击这一个文件即可。</p>
-<div class="links"><a class="action light" href="master.html#timing">打开讲述计划 →</a></div>
+<div class="links"><a class="action light" href="master.html?motion=lite">轻量试放 →</a><a href="master.html?motion=spare">极省试放</a></div>
+<div class="links"><a href="master.html#timing">打开讲述计划 →</a></div>
 </div>
 <div>
+<h3>电脑带不动时，先保住图表</h3>
+<p>按 <kbd>W</kbd> 选轻量，按 <kbd>Shift</kbd> + <kbd>W</kbd> 选极省。两档都保留数据、讲解组和时长。镜头固定后，优先显示折线走势、柱高、仪表读数与焦点。系统偏好减少动态效果时，默认显示终值。按键仅在本次打开时生效。</p>
+<p>点底栏的性能按钮，选「下载低配单文件」。选极省后下载，副本会直接使用极省档。保留编辑母版，把下载的 HTML 复制到现场电脑，断网后双击打开。按 <kbd>B</kbd> 重播当前页。</p>
 <h3>第一次打开，先试三个动作</h3>
 <p>按 <kbd>J</kbd> 进入<a href="master.html#tour">交互演练</a>。跟随铜色标记操作，或选「自动演示」观看。随时按 <kbd>Esc</kbd> 返回原页。放映中点「本页操作」，菜单只列出当前可用的动作。</p>
 <ol>
@@ -237,6 +241,7 @@ footer{background:#edf3f4}
 <tr><th>←　→　空格</th><td>翻页，也可滚轮或左右滑动。连映时按空格暂停或继续。暂停后手动翻页会退出连映。</td></tr>
 <tr><th>U / Shift + U</th><td>记位或回到记位。Shift + U 清除记位。</td></tr>
 <tr><th>G / C / Esc</th><td>转到指定页、打开目录、总览缩略图。全屏时浏览器可能先处理退出全屏。</td></tr>
+<tr><th>W / Shift + W</th><td>轻量或极省。自动档遇到连续慢帧会缩减背景动作。点底栏的性能按钮可选择完整或静态。</td></tr>
 <tr><th>B / L / N</th><td>重播本页、从当前页连映、打开带倒计时的讲者副窗。会前先检查副窗能否打开。</td></tr>
 <tr><th>R / T</th><td>纵向研读或文字自读。小屏阅读明细优先用 T。再次按同一键返回放映。</td></tr>
 <tr><th>J / X / S</th><td>交互演练、两点对照、交换 A 与 B。在图组中，X 切换双图比较，S 交换图片。</td></tr>
@@ -289,7 +294,7 @@ footer{background:#edf3f4}
 <h3>其他页面也可以在浏览器中完成</h3>
 <ol>
 <li>按 <kbd>I</kbd> 选择页号和原型，复制「单页任务」。模型填好一个 JSON 对象后，把它放进「单页检查」。有原表时可用 TSV 逐格比对。通过后按页号另存为 P01.json 到 P60.json。</li>
-<li>在 <a href="master.html#bundle">整稿换入</a> 一次选中所有单页 JSON，也可粘贴完整数组。需要配图时一并选择。点击「检查整稿」。根据返回的字段路径修订，保留原数据和单位。</li>
+<li>在 <a href="master.html#bundle">整稿换入</a> 一次选中所有单页 JSON，也可粘贴完整数组。需要配图时一并选择。内网低配电脑勾选「低配放映单文件」，点击「检查整稿」。根据返回的字段路径修订，保留原数据和单位。</li>
 <li>检查通过后选「保存新稿」。重新打开副本，按 <kbd>I</kbd> 选「检查当前稿」，把结果交回模型复查。最后让业务负责人核对数字、图注和公开范围。</li>
 </ol>
 <div class="segment">
@@ -307,7 +312,7 @@ footer{background:#edf3f4}
 
 从结构检查开始。按报告的 path、msg、fix 定位原声明，修改前先读原始材料。禁止为了通过检查缩放字体、改数、删掉数据或省略限定条件。版面超限先缩写重复语句，把解释移至 notes，必要时调整同章内的分组。每轮都重查整稿。
 
-以 P08 为例。先取 node effects.js card P08 ，再用 node effects.js review draft/P08.json --pages=60 检查。原表为 UTF-8 TSV 时先运行 node effects.js table-card P08，按任务单直接导表并逐格核对。整稿用 node effects.js status draft --pages=60 --compact 查缺页，运行 node effects.js check draft --pages=60 --compact 和 node effects.js build draft report-v01.html --pages=60 --compact。检查与构建有图时都加 --images=figures。无命令行时在 master.html 按 I，完成单页检查后再整稿换入。仅结构通过不能宣称画面通过。
+以 P08 为例。先取 node effects.js card P08 ，再用 node effects.js review draft/P08.json --pages=60 检查。原表为 UTF-8 TSV 时先运行 node effects.js table-card P08，按任务单直接导表并逐格核对。整稿用 node effects.js status draft --pages=60 --compact 查缺页，运行 node effects.js check draft --pages=60 --compact 和 node effects.js build draft report-v01.html --pages=60 --compact。低配内网机给 check 和 build 均加 --lite，有图时都加 --images=figures。无命令行时在 master.html 按 I，完成单页检查后整稿换入，勾选低配放映单文件。确认页数、图号、时长不变，保留全部业务数据。仅结构通过不能宣称画面通过。
 
 只在渲染报告 ok 为 true、总页数正确、每页问题为空、配图解码成功且单文件不超过 8,000,000 字节时交付。列出需人工核实的事实、计量口径及画面示意。禁止对外发布。</pre></div></details>
 <details><summary>怎样读一条失败信息</summary>
@@ -316,13 +321,14 @@ footer{background:#edf3f4}
 </div>
 <h3>内网模型能运行本机命令时</h3>
 <p>把六个文件放在同一目录。下列命令以 P08 为例。把单页文件放在本机独立的 draft 目录里，齐稿后再检查整稿。以下命令使用已具备的 Node.js 和本机 Chrome、Edge 或 Chromium。无需下载依赖。没有命令行环境时使用上面的浏览器流程。</p>
+<p>下方命令包含 <code>--lite</code>，保留图表和配图，去掉连续镜头帧。若同时需要可播放完整镜头的版本，去掉该参数并另存为不同文件名。</p>
 <div class="codebox"><div><span>在文件所在目录执行</span><button data-copy="commands">复制</button></div><pre id="ex-commands" tabindex="0">node effects.js catalog
 node effects.js card P08 year-compare
 node effects.js review draft/P08.json --pages=60
 node effects.js status draft --pages=60 --compact
 node effects.js lint draft --pages=60 --compact
-node effects.js check draft --pages=60 --compact
-node effects.js build draft report-v01.html --pages=60 --compact</pre></div>
+node effects.js check draft --pages=60 --compact --lite
+node effects.js build draft report-v01.html --pages=60 --compact --lite</pre></div>
 <details><summary>从 P06 的原表直接生成一页</summary><p>在内网准备独立的 meta、source 和 draft 目录。由模型按第一条命令给出的字段填写 meta/P06.json，省略表头和数据。第二条命令从 source/P06.tsv 导入，第三条逐格比对。原件和已有成稿均保留。</p><div class="codebox"><div><span>明细表　/　按页号从本地原表取数</span><button data-copy="table">复制</button></div><pre id="ex-table" tabindex="0">node effects.js table-card P06 big-table
 node effects.js fill-table meta/P06.json source/P06.tsv draft/P06.json --pages=60
 node effects.js verify-table draft/P06.json source/P06.tsv --pages=60</pre></div></details>
@@ -478,7 +484,7 @@ node effects.js verify-table draft/P06.json source/P06.tsv --pages=60</pre></div
 <div><span class="eyebrow">05　/　SOURCE</span><h2>代码与复用</h2><p class="tone">只想借用某个效果时，按函数名取代码。母版使用的实际实现都在本机。</p></div>
 <div>
 <h3>复用某一页或一种动效</h3>
-<p>在 <code>effects.js</code> 中，<code>renderOptics</code> 用 JavaScript 的三维几何和光照计算制作镜位。放映时调用已经内嵌的材质与连续帧，浏览器只在固定画幅里移动图层。<code>instrument</code> 控制指针、柱体与轨迹，<code>direct</code> 安排切点，<code>makeScore</code> 在本机合成配乐。</p>
+<p>在 <code>effects.js</code> 中，<code>renderOptics</code> 用 JavaScript 的三维几何和光照计算制作镜位。放映时调用已经内嵌的材质与连续帧，浏览器只在固定画幅里移动图层。<code>animationTrack</code> 和 <code>lightIntro</code> 负责低配采样和讲解提示，<code>instrument</code> 控制指针、柱体与轨迹，<code>direct</code> 安排切点，<code>makeScore</code> 在本机合成配乐。</p>
 <p>命令 <code>node effects.js code instrument</code> 可单独读函数。按 <kbd>E</kbd> 查看「实现源码」或「运镜与配乐」也可以获得相应片段。运行完整依赖时使用整份 <code>effects.js</code>。</p>
 <div class="segment">
 <details><summary>在本地 HTML 中放大第 24 页的第三个指标</summary><div class="codebox"><div><span>HTML　·　放大 P24 第三行</span><button data-copy="demo">复制</button></div><pre id="ex-demo" tabindex="0">&lt;!doctype html&gt;
@@ -559,10 +565,10 @@ console.log(&#39;动效示例&#39;, DeckFX.examples);
 <h3>本机检查的范围</h3>
 <p class="fact">60 个页号，61 个画面，243 组讲解。已检查 141 行明细的 185 种放大视图、29 次多期表换行、516 组两点对照、10 条附录引用和 11 幕短片。追加三页演练后，63 页、64 个画面通过检查。</p>
 <p>用关闭 GPU 的本机 Chromium 检查离线放映与实际排版。文字检查以 1920 × 1080 逻辑画布、每屏最多三级字号、正文不低于 24 px 和单次不超过 40 个动画为准。受检文字的对比度根据浏览器计算色值核对。图片细节与设备实际投影效果仍要在会场检查。</p>
-<p>内网模型本身、内网真实图稿、现场的显示链路和设备性能均未实测。替换材料后务必在目标浏览器重跑检查。系统偏好减少动态效果时保留各页终值。遇到连续慢帧时先取消装饰动作，必要时切换到静态显示。</p>
+<p>内网模型本身、内网真实图稿、现场的显示链路和设备性能均未实测。替换材料后务必在目标浏览器重跑检查。系统偏好减少动态效果时保留各页终值。自动档遇到持续慢帧时转为轻量或极省。轻量按每秒约 20 次更新，极省约 10 次。两档共用一个按需唤醒的计时器，动画完成后停止更新。实际可见帧数还取决于浏览器、远程桌面与输出设备。</p>
 <h3>六个文件的分工</h3>
 <table class="files"><tbody>
-<tr><td><a href="master.html">master.html</a></td><td>单文件演示，7973 KB。含开场、主稿、配乐、手册、检查与文字自读。</td></tr>
+<tr><td><a href="master.html">master.html</a></td><td>单文件演示，7989 KB。含开场、主稿、配乐、手册、检查与文字自读。</td></tr>
 <tr><td><a href="pages.js">pages.js</a></td><td>60 页虚构声明。内网模型可以按原型查阅。</td></tr>
 <tr><td><a href="effects.js">effects.js</a></td><td>绘制、动画、交互、离线检查和构建代码。</td></tr>
 <tr><td><a href="additions.js">additions.js</a></td><td>三条独立增页声明，不计入主稿。</td></tr>
@@ -699,6 +705,18 @@ function instrument(el, fx, step, animate) {
     }
     // In the two-point view the column levels arrive before the difference.
     // On a replay the time offsets still belong to the same seekable clock.
+    if (fx === 'area' && el.closest('.trend')) {
+      // 每段底色等线头快到终点时出现。连线与图中数值都使用原来的固定坐标。
+      animate(
+        el,
+        [{ opacity: 0 }, { opacity: 1 }],
+        344,
+        757 + 540 * Math.max(0, step - 1),
+        EASE,
+        'backwards'
+      );
+      return true;
+    }
     if (comparing && fx === 'area') {
       animate(el, [{ opacity: 0 }, { opacity: 1 }], 540, 1390, EASE, 'backwards');
       return true;
@@ -858,11 +876,11 @@ const scoreClock=Object.freeze({
  ease:'cubic-bezier(.18,.82,.22,1)', glide:'cubic-bezier(.44,.01,.16,1)'
 });
 function canMove(root){
- return !!(root&&root.isConnected&&root.animate&&!reduced.matches&&!performanceMode&&!document.body.matches('.reading,.plain'))
+ return !!(root&&root.isConnected&&root.animate&&!reduced.matches&&!document.body.matches('.reading,.plain'))
 }
 function onTrack(el,frames,duration,delay=0,easing=scoreClock.ease,fill='backwards'){
  if(!el||!canMove(el)||animations.length>=MAXFX)return null;
- const a=el.animate(frames,{duration,delay,easing,fill});
+ const a=animationTrack(el,frames,{duration,delay,easing,fill});
  animations.push(a);return a
 }
 function originSVG(el,position){
@@ -991,7 +1009,8 @@ function plan(full){
  id('pace').textContent=full?'开场占 77 秒，另留 3 秒切换。主稿 48 分 40 秒。第 19 页每盘 40 秒。':'第 6、7、8、9、11、17、18、19 页各增加 10 秒。第 19 页每盘 45 秒。合计 50 分钟。'
 }
 const lengths=new WeakMap(),resetFX=[],jobs=[];
-const animations=jobs,MAXFX=40,performanceMode=false,reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const animationTrack=(el,frames,options)=>el.animate(frames,options),economy=()=>false;
+const animations=jobs,MAXFX=40,reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const $=(q,el=document)=>el.querySelector(q),$$=(q,el=document)=>Array.from(el.querySelectorAll(q));
 let current=0,variant=0,active=true;
 const EASE='cubic-bezier(.19,.8,.18,1)';
